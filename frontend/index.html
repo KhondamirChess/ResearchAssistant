@@ -37,7 +37,17 @@ select{padding:8px;border:1px solid var(--border);border-radius:10px;font:inheri
 .dot{flex:none;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:bold;font-size:13px;background:var(--orange)}
 .dot.plan{background:var(--navy)}.dot.observe{background:#4F79B5}.dot.reflect{background:var(--dorange)}.dot.write{background:var(--green)}.dot.stop{background:var(--red)}
 .st-title{font-weight:bold;color:var(--navy)}
-.st-detail{color:var(--gray);font-size:12.5px;word-break:break-word}
+.st-detail{color:var(--gray);font-size:12.5px;word-break:break-word;white-space:pre-line}
+/* session state */
+.state{border:1px solid var(--border);border-radius:12px;background:var(--bg);padding:10px 12px;margin-bottom:12px}
+.state ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.state li{display:flex;gap:8px;align-items:baseline;font-size:13px}
+.state .qid{flex:none;font-weight:bold;color:var(--navy);font-size:12px}
+.state .qtext{flex:1;min-width:0;word-break:break-word}
+.badge{flex:none;font-size:11px;font-weight:bold;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.badge.open{background:#FBEAEA;color:var(--red)}.badge.partial{background:var(--lorange);color:var(--dorange)}.badge.covered{background:#E3F2EA;color:var(--green)}
+.state .qsrc{flex:none;font-size:11px;color:var(--gray)}
+.state .smeta{color:var(--gray);font-size:12px;margin-top:8px}
 .empty{color:var(--gray);padding:18px 4px}
 /* report */
 .rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
@@ -46,6 +56,19 @@ select{padding:8px;border:1px solid var(--border);border-radius:10px;font:inheri
 .findings{margin:0;padding:0;list-style:none;counter-reset:f;display:flex;flex-direction:column;gap:10px}
 .findings li{counter-increment:f;display:flex;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff}
 .findings li::before{content:counter(f);flex:none;width:26px;height:26px;border-radius:50%;background:var(--lorange);color:var(--dorange);font-weight:bold;font-size:12.5px;display:flex;align-items:center;justify-content:center}
+.findings .ftext{flex:1;min-width:0}
+.cites{display:inline-flex;gap:4px;flex-wrap:wrap;margin-left:6px;vertical-align:baseline}
+.cite{font-size:11px;font-weight:bold;color:var(--navy);background:var(--lblue);border-radius:6px;padding:1px 6px;text-decoration:none;white-space:nowrap}
+.cite:hover{background:var(--navy);color:#fff}
+.unverified{font-size:11px;font-weight:bold;color:var(--red);background:#FBEAEA;border-radius:6px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.sources{margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--border)}
+.sources h3{margin:0 0 8px;font-size:14px;color:var(--navy)}
+.sources ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.sources li{display:flex;gap:10px;align-items:baseline;scroll-margin-top:12px}
+.sources li.flash{background:var(--lorange);border-radius:8px}
+.sources .sid{flex:none;font-size:11px;font-weight:bold;color:var(--navy);background:var(--lblue);border-radius:6px;padding:1px 6px}
+.sources a.stitle{color:var(--navy);font-weight:bold;word-break:break-word}
+.sources .smeta{color:var(--gray);font-size:12px;word-break:break-all}
 .head-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 /* history */
 .hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -86,6 +109,7 @@ select{padding:8px;border:1px solid var(--border);border-radius:10px;font:inheri
 
   <section class="card">
     <div class="label" data-i18n="traceLabel"></div>
+    <div class="state" id="state" hidden></div>
     <ul class="trace" id="trace"></ul>
   </section>
 
@@ -120,13 +144,26 @@ const I18N = {
     question: "Research question", placeholder: "Type your research question…",
     maxSteps: "Max steps",
     run: "Run research", running: "Running…", stop: "Stop", clear: "Clear",
-    traceLabel: "Agent trace · Plan → Act → Observe → Reflect → Write",
+    traceLabel: "Agent trace · Decompose → Act → Observe → Reflect → Write",
+    stateLabel: "Session state", stateMeta: "Round {r}/{m} · {s} searches · {n} sources read · {f} reflections",
+    sq_open: "open", sq_partial: "partial", sq_covered: "covered",
     traceEmpty: "The agent's steps will appear here.",
     report: "Report", reportEmpty: "The list of findings will appear here.",
     working: "Working…", noReport: "No report was produced.",
     count: "{n} findings", copy: "Copy", copied: "Copied ✓", copyFail: "Copy failed", download: "Download .md",
     history: "History", clearHistory: "Clear history", noHistory: "No past runs yet.", confirmDel: "Delete all saved runs?",
-    tooShort: "Type a research question first (at least 3 characters).", stopped: "Stopped by user"
+    tooShort: "Type a research question first (at least 3 characters).", stopped: "Stopped by user",
+    translating: "Translating the report…", translateFail: "Could not translate the report ({msg}). Showing the original.",
+    sources: "Sources", unverified: "⚠ no source", unverifiedTip: "No document read by the agent supports this finding",
+    retrieved: "retrieved {date}", openSource: "Open source: {title}",
+    // fixed texts of agent trace steps (the agent sends key + vars)
+    st_plan: "Plan", st_observe: "Observe", st_reflect: "Reflect", st_call: "Call {tool}",
+    st_decompose: "Decompose question", st_thought: "Reasoning", st_cached: "Reused earlier {tool} result",
+    st_reflect_detail: "{c}/{n} sub-questions covered. {note}",
+    st_compose: "Composing findings list", st_compose_detail: "{n} findings, {s} sources cited",
+    st_budget: "Step budget reached", st_budget_detail: "Writing the report from the evidence collected.",
+    st_blocked: "Blocked unknown tool: {name}",
+    st_obs_search: "{n} results. {titles}", st_obs_read: "[{id}] {n} relevant passages from \"{title}\""
   },
   ko: {
     title: "LLM 기반 에이전트형 리서치 어시스턴트",
@@ -134,13 +171,25 @@ const I18N = {
     question: "연구 질문", placeholder: "연구 질문을 입력하세요…",
     maxSteps: "최대 단계",
     run: "리서치 실행", running: "실행 중…", stop: "중지", clear: "지우기",
-    traceLabel: "에이전트 추적 · 계획 → 실행 → 관찰 → 성찰 → 작성",
+    traceLabel: "에이전트 추적 · 질문 분해 → 실행 → 관찰 → 성찰 → 작성",
+    stateLabel: "세션 상태", stateMeta: "라운드 {r}/{m} · 검색 {s}회 · 읽은 출처 {n}개 · 성찰 {f}회",
+    sq_open: "미해결", sq_partial: "부분", sq_covered: "해결",
     traceEmpty: "에이전트의 단계가 여기에 표시됩니다.",
     report: "보고서", reportEmpty: "조사 결과 목록이 여기에 표시됩니다.",
     working: "작업 중…", noReport: "보고서가 생성되지 않았습니다.",
     count: "조사 결과 {n}건", copy: "복사", copied: "복사됨 ✓", copyFail: "복사 실패", download: ".md 다운로드",
     history: "기록", clearHistory: "기록 지우기", noHistory: "아직 실행 기록이 없습니다.", confirmDel: "저장된 모든 실행 기록을 삭제할까요?",
-    tooShort: "먼저 연구 질문을 입력하세요(3자 이상).", stopped: "사용자가 중지함"
+    tooShort: "먼저 연구 질문을 입력하세요(3자 이상).", stopped: "사용자가 중지함",
+    translating: "보고서 번역 중…", translateFail: "보고서를 번역하지 못했습니다({msg}). 원문을 표시합니다.",
+    sources: "출처", unverified: "⚠ 출처 없음", unverifiedTip: "에이전트가 읽은 문서 중 이 결과를 뒷받침하는 문서가 없습니다",
+    retrieved: "{date} 수집", openSource: "출처 열기: {title}",
+    st_plan: "계획", st_observe: "관찰", st_reflect: "성찰", st_call: "{tool} 호출",
+    st_decompose: "질문 분해", st_thought: "추론", st_cached: "이전 {tool} 결과 재사용",
+    st_reflect_detail: "하위 질문 {n}개 중 {c}개 해결. {note}",
+    st_compose: "조사 결과 목록 작성 중", st_compose_detail: "조사 결과 {n}건, 인용 출처 {s}개",
+    st_budget: "단계 한도에 도달", st_budget_detail: "수집한 근거로 보고서를 작성합니다.",
+    st_blocked: "알 수 없는 도구 차단됨: {name}",
+    st_obs_search: "검색 결과 {n}건. {titles}", st_obs_read: "[{id}] \"{title}\"에서 관련 구절 {n}개"
   }
 };
 const LANG_CODES = Object.keys(I18N);
@@ -157,6 +206,7 @@ const t = (k, vars = {}) => (I18N[lang][k] ?? I18N.en[k] ?? k).replace(/\{(\w+)\
 const PHASE_NUM = {plan:"1", act:"2", observe:"3", reflect:"4", write:"5", stop:"■"};
 let abortCtl = null, running = false, lastReport = null, lastQuestion = "";
 let traceEmpty = true, reportState = "empty";
+let traceSteps = [], lastHistoryId = null, transPending = null, transError = "", lastState = null;
 
 // build elements safely (text only, never innerHTML with model output)
 function el(tag, attrs = {}, ...kids) {
@@ -177,53 +227,202 @@ function applyLang() {
   $("run").textContent = running ? t("running") : t("run");
   $("copy").textContent = t("copy");
   if (traceEmpty) showTraceEmpty();
+  else { $("trace").replaceChildren(); traceSteps.forEach(s => $("trace").append(stepEl(s))); }
   if (lastReport) renderReport(lastReport); else renderReportState();
+  renderState(lastState);
   loadHistory();
 }
 document.querySelectorAll("#langsw button").forEach(b => b.onclick = () => {
   lang = b.dataset.lang;
   try { localStorage.setItem("lang", lang); } catch (e) {}
+  transError = "";  // allow a new translation attempt after a failure
   applyLang();
 });
 
 /* ---------- trace ---------- */
 function showTraceEmpty() { traceEmpty = true; $("trace").replaceChildren(el("li", {class: "empty", text: t("traceEmpty")})); }
 function clearTrace() {
-  traceEmpty = false;
+  traceEmpty = false; traceSteps = [];
   $("trace").replaceChildren();
+}
+// Fixed texts are re-rendered in the UI language from key/vars; free text written by
+// the model (plan, reflections) stays in the language of the run.
+function stepEl(s) {
+  const title = s.key ? t("st_" + s.key, s.vars || {}) : (s.title || s.phase);
+  const detail = s.dkey ? t("st_" + s.dkey, s.dvars || {}) : s.detail;
+  return el("li", {class: "step"},
+    el("div", {class: "dot " + s.phase, text: PHASE_NUM[s.phase] || "•"}),
+    el("div", {}, el("div", {class: "st-title", text: title}),
+      detail ? el("div", {class: "st-detail", text: detail}) : null));
 }
 function addStep(s) {
   if (traceEmpty) clearTrace();
-  const li = el("li", {class: "step"},
-    el("div", {class: "dot " + s.phase, text: PHASE_NUM[s.phase] || "•"}),
-    el("div", {}, el("div", {class: "st-title", text: s.title || s.phase}),
-      s.detail ? el("div", {class: "st-detail", text: s.detail}) : null));
+  traceSteps.push(s);
+  const li = stepEl(s);
   $("trace").append(li);
   li.scrollIntoView({block: "nearest"});
 }
 
+/* ---------- session state: sub-questions and their coverage ---------- */
+function renderState(st) {
+  lastState = st || null;
+  const box = $("state");
+  const subs = st && Array.isArray(st.sub_questions) ? st.sub_questions : [];
+  if (!subs.length) { box.hidden = true; box.replaceChildren(); return; }
+  const ul = el("ul");
+  subs.forEach(q => {
+    const status = ["open", "partial", "covered"].includes(q.status) ? q.status : "open";
+    ul.append(el("li", {},
+      el("span", {class: "badge " + status, text: t("sq_" + status)}),
+      el("span", {class: "qid", text: q.id}),
+      el("span", {class: "qtext", text: q.text}),
+      (q.sources || []).length ? el("span", {class: "qsrc", text: q.sources.join(", ")}) : null));
+  });
+  const meta = t("stateMeta", {r: st.round || 0, m: st.max_rounds || 0, s: (st.searches || []).length,
+                              n: st.sources_read || 0, f: st.reflections || 0});
+  box.replaceChildren(el("div", {class: "label", style: "margin:0", text: t("stateLabel")}), ul,
+                      el("div", {class: "smeta", text: meta}));
+  box.hidden = false;
+}
+
 /* ---------- report: a plain list of findings ---------- */
 function findingsOf(r) {
-  if (Array.isArray(r.findings)) return r.findings;
+  // findings are {text, sources} objects now; older runs stored plain strings
+  if (Array.isArray(r.findings)) return r.findings.map(f => typeof f === "string" ? f : f.text);
   // runs saved by an older version used key_findings [{text}]
   return (r.key_findings || []).map(f => f.text);
+}
+// Source ids cited by each finding, aligned by index with findingsOf(r). Translations
+// replace only the text, so citations stay attached to the same finding.
+function citesOf(r) {
+  if (!Array.isArray(r.findings)) return findingsOf(r).map(() => []);
+  return r.findings.map(f => (f && Array.isArray(f.sources)) ? f.sources : []);
+}
+// true when the report comes from a version that records citations per finding
+function hasCites(r) {
+  return Array.isArray(r.findings) && r.findings.some(f => f && typeof f === "object");
+}
+function sourceMap(r) {
+  const m = {};
+  for (const s of (Array.isArray(r.sources) ? r.sources : [])) if (s && s.id) m[s.id] = s;
+  return m;
+}
+// only http(s) links from the model/web are turned into hrefs
+function safeHref(u) {
+  try { const p = new URL(u); return (p.protocol === "http:" || p.protocol === "https:") ? p.href : null; }
+  catch (e) { return null; }
+}
+function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u || ""; } }
+function fmtDate(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(d) ? d.toLocaleDateString(lang, {year: "numeric", month: "short", day: "numeric"}) : "";
+}
+// highlight the source entry briefly while its citation chip is hovered
+function flashSource(id) {
+  const li = document.getElementById("src-" + id);
+  if (!li) return;
+  li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1200);
 }
 function renderReportState() {
   const msg = {empty: "reportEmpty", working: "working", none: "noReport"}[reportState] || "reportEmpty";
   $("report").replaceChildren(el("div", {class: "empty", text: t(msg)}));
 }
+// Findings in the current UI language: the original if the report was written in it,
+// otherwise a saved translation, otherwise null (translation still needed).
+function shownFindings(r) {
+  const orig = findingsOf(r);
+  if (!r.lang || r.lang === lang) return orig;
+  const tr = (r.translations || {})[lang];
+  return Array.isArray(tr) && tr.length === orig.length ? tr : null;
+}
+async function translateReport(r) {
+  const key = lang;
+  if (transPending === r) return;  // already translating this report
+  transPending = r; transError = "";
+  try {
+    const res = await fetch("/api/translate", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({texts: findingsOf(r), lang: key, history_id: r === lastReport ? lastHistoryId : null})
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || ("HTTP " + res.status));
+    r.translations = {...(r.translations || {}), [key]: body.texts};
+  } catch (e) {
+    transError = String(e.message || e);
+  } finally {
+    transPending = null;
+    if (r === lastReport) renderReport(r);
+  }
+}
 function renderReport(r) {
+  if (r !== lastReport) transError = "";
   lastReport = r; reportState = "report";
-  const list = findingsOf(r);
+  let list = shownFindings(r);
   const box = $("report"); box.replaceChildren();
+  if (list === null) {
+    if (transError) { box.append(el("p", {class: "count", text: t("translateFail", {msg: transError})})); list = findingsOf(r); }
+    else { translateReport(r); box.append(el("div", {class: "empty", text: t("translating")})); return; }
+  }
   box.append(el("p", {class: "count", text: t("count", {n: list.length})}));
+  const cites = citesOf(r), srcs = sourceMap(r);
   const ol = el("ol", {class: "findings"});
-  list.forEach(f => ol.append(el("li", {}, el("span", {text: f}))));
+  list.forEach((f, i) => {
+    const ids = (cites[i] || []).filter(id => srcs[id]);
+    const body = el("div", {class: "ftext"}, el("span", {text: f}));
+    if (ids.length) {
+      const chips = el("span", {class: "cites"});
+      ids.forEach(id => {
+        const s = srcs[id], href = safeHref(s.url);
+        const a = el("a", {class: "cite", text: "[" + id + "]", title: t("openSource", {title: s.title || s.url})});
+        if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+        a.addEventListener("mouseenter", () => flashSource(id));
+        chips.append(a);
+      });
+      body.append(chips);
+    } else if (hasCites(r)) {  // old runs had no citations at all: no badge
+      body.append(el("span", {class: "unverified", text: t("unverified"), title: t("unverifiedTip")}));
+    }
+    ol.append(el("li", {}, body));
+  });
   box.append(ol);
+  const used = Object.values(srcs);
+  if (used.length) {
+    const sl = el("ol");
+    used.forEach(s => {
+      const href = safeHref(s.url), date = fmtDate(s.retrieved_at);
+      const title = href ? el("a", {class: "stitle", href, target: "_blank", rel: "noopener noreferrer", text: s.title || s.url})
+                         : el("span", {class: "stitle", text: s.title || s.url});
+      const meta = hostOf(s.url) + (date ? " · " + t("retrieved", {date}) : "");
+      sl.append(el("li", {id: "src-" + s.id}, el("span", {class: "sid", text: s.id}),
+        el("div", {}, title, el("div", {class: "smeta", text: meta}))));
+    });
+    box.append(el("div", {class: "sources"}, el("h3", {text: t("sources")}), sl));
+  }
   $("copy").disabled = $("dl").disabled = false;
 }
 function toMarkdown(q, r) {
-  return [`# ${q}`, "", ...findingsOf(r).map((f, i) => `${i + 1}. ${f}`)].join("\n") + "\n";
+  const list = shownFindings(r) || findingsOf(r);
+  const cites = citesOf(r), srcs = sourceMap(r);
+  const lines = [`# ${q}`, ""];
+  list.forEach((f, i) => {
+    const ids = (cites[i] || []).filter(id => srcs[id]);
+    const tail = ids.length ? " " + ids.map(id => `[${id}]`).join("")
+                : hasCites(r) ? ` _(${t("unverified").replace(/^⚠\s*/, "")})_` : "";
+    lines.push(`${i + 1}. ${f}${tail}`);
+  });
+  const used = Object.values(srcs);
+  if (used.length) {
+    lines.push("", `## ${t("sources")}`, "");
+    used.forEach(s => {
+      const date = fmtDate(s.retrieved_at);
+      const href = safeHref(s.url);
+      lines.push(`- **[${s.id}]** ${s.title || s.url}` + (href ? ` — <${href}>` : "") +
+                 (date ? ` (${t("retrieved", {date})})` : ""));
+    });
+    // reference definitions turn every [S1] in the text into a link
+    lines.push("", ...used.filter(s => safeHref(s.url)).map(s => `[${s.id}]: ${safeHref(s.url)}`));
+  }
+  return lines.join("\n") + "\n";
 }
 
 /* ---------- running the agent ---------- */
@@ -234,7 +433,9 @@ function setRunning(v) {
 }
 function handle(ev) {
   if (ev.type === "step") addStep(ev);
+  else if (ev.type === "state") renderState(ev.state);
   else if (ev.type === "report") renderReport(ev.report);
+  else if (ev.type === "saved") lastHistoryId = ev.id;
   else if (ev.type === "error") showError(ev.message);
 }
 
@@ -242,8 +443,8 @@ async function run() {
   const q = $("q").value.trim();
   if (q.length < 3) { showError(t("tooShort")); $("q").focus(); return; }
   $("err").style.display = "none";
-  clearTrace(); reportState = "working"; renderReportState();
-  $("copy").disabled = $("dl").disabled = true; lastReport = null; lastQuestion = q;
+  clearTrace(); renderState(null); reportState = "working"; renderReportState();
+  $("copy").disabled = $("dl").disabled = true; lastReport = null; lastQuestion = q; lastHistoryId = null;
   setRunning(true); abortCtl = new AbortController();
   try {
     const res = await fetch("/api/research", {
@@ -275,8 +476,8 @@ $("stop").onclick = () => abortCtl && abortCtl.abort();
 $("q").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !running) run(); });
 $("reset").onclick = () => {
   if (running) return;
-  $("q").value = ""; $("err").style.display = "none"; lastReport = null;
-  showTraceEmpty();
+  $("q").value = ""; $("err").style.display = "none"; lastReport = null; lastHistoryId = null;
+  showTraceEmpty(); renderState(null);
   reportState = "empty"; renderReportState();
   $("copy").disabled = $("dl").disabled = true;
 };
@@ -311,8 +512,9 @@ async function openHistory(id) {
   if (running) return;
   const it = await (await fetch("/api/history/" + encodeURIComponent(id))).json();
   $("q").value = it.question; lastQuestion = it.question; $("err").style.display = "none";
-  clearTrace(); it.steps.forEach(addStep);
-  renderReport(it.report);
+  clearTrace(); it.steps.forEach(addStep); renderState(it.state || null);
+  lastHistoryId = it.id;
+  renderReport({...it.report, lang: it.report.lang || it.lang});
   window.scrollTo({top: 0, behavior: "smooth"});
 }
 $("clearhist").onclick = async () => {
