@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .agent import run_agent
-from .translate import translate
+from .translate import detect_lang, translate
 
 # логирование настраиваем до создания приложения
 config.setup_logging()
@@ -49,7 +49,7 @@ class ResearchRequest(BaseModel):
 @app.get("/api/health")
 def health():
     return {"provider": config.PROVIDER,
-            "llm_key": bool(config.LLM_API_KEY),
+            "llm_key": config.llm_problem() is None,
             "tavily_key": bool(config.TAVILY_API_KEY),
             "model": config.MODEL}
 
@@ -57,10 +57,9 @@ def health():
 @app.post("/api/research")
 def research(req: ResearchRequest):
     # без ключей агент работать не может
-    if not config.LLM_API_KEY:
-        log.warning("request rejected: no %s", config.LLM_KEY_NAME)
-        raise HTTPException(400, f"{config.LLM_KEY_NAME} is missing in .env. "
-                                 "Add the key and restart the server.")
+    if problem := config.llm_problem():
+        log.warning("request rejected: %s", problem)
+        raise HTTPException(400, problem)
     if not config.TAVILY_API_KEY:
         log.warning("request rejected: no TAVILY_API_KEY")
         raise HTTPException(400, "TAVILY_API_KEY is missing in .env (free key at "
@@ -79,7 +78,12 @@ def research(req: ResearchRequest):
                 state = ev["state"]  # keep only the latest session state
             elif ev["type"] == "report":
                 report = ev["report"]
-                report["lang"] = req.lang  # the language the findings were written in
+                # the language the findings were really written in: the model sometimes
+                # ignores the requested language, then the browser translates them
+                found = detect_lang([f.get("text", "") for f in report.get("findings", [])])
+                if found and found != req.lang:
+                    log.warning("findings written in %s, requested %s", found, req.lang)
+                report["lang"] = found or req.lang
             elif ev["type"] == "metrics":
                 metrics = ev
             elif ev["type"] == "error":
@@ -111,8 +115,8 @@ class TranslateRequest(BaseModel):
 @app.post("/api/translate")
 def translate_report(req: TranslateRequest):
     """Translate report findings into the current UI language."""
-    if not config.LLM_API_KEY:
-        raise HTTPException(400, f"{config.LLM_KEY_NAME} is missing in .env.")
+    if problem := config.llm_problem():
+        raise HTTPException(400, problem)
     try:
         texts = translate(req.texts, req.lang)
     except ValueError as e:

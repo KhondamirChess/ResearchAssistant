@@ -5,12 +5,28 @@ a JSON list with exactly one translation per input text, in the same order.
 """
 import json
 import logging
+import re
 
 from . import config
 
 log = logging.getLogger("backend.translate")
 
 LANGS = {"en": "English", "ko": "Korean"}
+HANGUL = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+LETTER = re.compile(r"[^\W\d_]")
+
+
+def detect_lang(texts: list[str]) -> str | None:
+    """'ko' if the texts are mostly Hangul, 'en' if mostly other letters, None if empty.
+
+    Counts letters, not words, so an English text that quotes a few Korean words
+    (or a Korean text with English product names) is still detected correctly.
+    """
+    joined = " ".join(str(x or "") for x in texts)
+    letters = len(LETTER.findall(joined))
+    if not letters:
+        return None
+    return "ko" if len(HANGUL.findall(joined)) / letters >= 0.3 else "en"
 
 PROMPT = """You are a translator. Target language: {language}.
 
@@ -47,12 +63,11 @@ def translate(texts: list[str], lang: str) -> list[str]:
                          for i, x in enumerate(texts))
     prompt = PROMPT.format(language=LANGS[lang], texts=numbered)
 
-    if config.PROVIDER == "gemini":
-        from openai import OpenAI
+    if config.PROVIDER != "anthropic":  # Gemini или свой сервер: формат OpenAI
+        from .agent import openai_client
 
-        client = OpenAI(api_key=config.GEMINI_API_KEY, base_url=config.GEMINI_BASE_URL)
-        resp = client.chat.completions.create(
-            model=config.MODEL, max_tokens=4000,
+        resp = openai_client().chat.completions.create(
+            model=config.MODEL, max_tokens=8000,
             messages=[{"role": "user", "content": prompt}],
             tools=[{"type": "function", "function": {
                 "name": TOOL["name"], "description": TOOL["description"],
@@ -65,7 +80,7 @@ def translate(texts: list[str], lang: str) -> list[str]:
 
         client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
         resp = client.messages.create(
-            model=config.MODEL, max_tokens=4000, tools=[TOOL],
+            model=config.MODEL, max_tokens=8000, tools=[TOOL],
             tool_choice={"type": "tool", "name": TOOL["name"]},
             messages=[{"role": "user", "content": prompt}])
         block = next((b for b in resp.content if b.type == "tool_use"), None)
@@ -76,9 +91,11 @@ def translate(texts: list[str], lang: str) -> list[str]:
                     None if out is None else len(out) if isinstance(out, list) else type(out))
         raise ValueError("the model returned an unusable translation")
     out = [str(x).strip() for x in out]
-    # the model sometimes copies the input back instead of translating it
-    if sum(a.strip() == b for a, b in zip(texts, out)) > len(texts) // 2:
-        log.warning("translation to %s returned the input unchanged", lang)
+    # the model sometimes copies the input back (or answers in the wrong language):
+    # check the script of the output, not just equality with the input
+    wrong = sum(detect_lang([x]) not in (None, lang) for x in out)
+    if wrong > len(out) // 2:
+        log.warning("translation to %s: %d/%d texts in the wrong language", lang, wrong, len(out))
         raise ValueError("the model returned the text untranslated")
     log.info("translated %d texts to %s", len(texts), lang)
     return out

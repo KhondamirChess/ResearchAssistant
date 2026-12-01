@@ -163,7 +163,8 @@ const I18N = {
     st_compose: "Composing findings list", st_compose_detail: "{n} findings, {s} sources cited",
     st_budget: "Step budget reached", st_budget_detail: "Writing the report from the evidence collected.",
     st_blocked: "Blocked unknown tool: {name}",
-    st_obs_search: "{n} results. {titles}", st_obs_read: "[{id}] {n} relevant passages from \"{title}\""
+    st_obs_search: "{n} results. {titles}", st_obs_read: "[{id}] {n} relevant passages from \"{title}\"",
+    st_obs_error: "Error: {msg}"
   },
   ko: {
     title: "LLM 기반 에이전트형 리서치 어시스턴트",
@@ -189,7 +190,8 @@ const I18N = {
     st_compose: "조사 결과 목록 작성 중", st_compose_detail: "조사 결과 {n}건, 인용 출처 {s}개",
     st_budget: "단계 한도에 도달", st_budget_detail: "수집한 근거로 보고서를 작성합니다.",
     st_blocked: "알 수 없는 도구 차단됨: {name}",
-    st_obs_search: "검색 결과 {n}건. {titles}", st_obs_read: "[{id}] \"{title}\"에서 관련 구절 {n}개"
+    st_obs_search: "검색 결과 {n}건. {titles}", st_obs_read: "[{id}] \"{title}\"에서 관련 구절 {n}개",
+    st_obs_error: "오류: {msg}"
   }
 };
 const LANG_CODES = Object.keys(I18N);
@@ -226,11 +228,59 @@ function applyLang() {
   $("q").placeholder = t("placeholder");
   $("run").textContent = running ? t("running") : t("run");
   $("copy").textContent = t("copy");
-  if (traceEmpty) showTraceEmpty();
-  else { $("trace").replaceChildren(); traceSteps.forEach(s => $("trace").append(stepEl(s))); }
+  renderTrace();
   if (lastReport) renderReport(lastReport); else renderReportState();
   renderState(lastState);
   loadHistory();
+  translateFree();
+}
+function renderTrace() {
+  if (traceEmpty) showTraceEmpty();
+  else { $("trace").replaceChildren(); traceSteps.forEach(s => $("trace").append(stepEl(s))); }
+}
+
+/* ---------- free text written by the model (plan, reasoning, reflections, sub-questions) ---------- */
+// Translated on demand into the UI language and kept in memory: original -> translation.
+const HANGUL = /[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/g, LETTER = /\p{L}/gu;
+function textLang(s) {  // same rule as backend detect_lang
+  const n = (String(s || "").match(LETTER) || []).length;
+  if (!n) return null;
+  return (String(s).match(HANGUL) || []).length / n >= 0.3 ? "ko" : "en";
+}
+const trCache = {en: {}, ko: {}};
+let freePending = null;
+const trText = s => (s && trCache[lang][s]) || s;
+function freeTexts() {
+  const out = [];
+  for (const s of traceSteps) {
+    if (!s.dkey && s.detail) out.push(s.detail);
+    if (s.dvars && s.dvars.note) out.push(s.dvars.note);
+  }
+  for (const q of (lastState && lastState.sub_questions) || []) if (q.text) out.push(q.text);
+  return out;
+}
+async function translateFree() {
+  const key = lang;
+  if (running || freePending === key) return;  // during a run: translate once it ends
+  const need = [...new Set(freeTexts())].filter(x => !(x in trCache[key]) && textLang(x) && textLang(x) !== key);
+  if (!need.length) return;
+  freePending = key;
+  try {
+    for (let i = 0; i < need.length; i += 15) {
+      const chunk = need.slice(i, i + 15);
+      const res = await fetch("/api/translate", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({texts: chunk, lang: key})
+      });
+      if (!res.ok) break;  // keep the originals; a later language switch retries
+      const body = await res.json();
+      chunk.forEach((x, j) => { if (body.texts[j]) trCache[key][x] = body.texts[j]; });
+    }
+  } catch (e) { /* offline: originals stay */ }
+  finally {
+    freePending = null;
+    if (lang === key) { renderTrace(); renderState(lastState); }
+  }
 }
 document.querySelectorAll("#langsw button").forEach(b => b.onclick = () => {
   lang = b.dataset.lang;
@@ -246,10 +296,11 @@ function clearTrace() {
   $("trace").replaceChildren();
 }
 // Fixed texts are re-rendered in the UI language from key/vars; free text written by
-// the model (plan, reflections) stays in the language of the run.
+// the model (plan, reflections) is shown translated once translateFree() has run.
 function stepEl(s) {
   const title = s.key ? t("st_" + s.key, s.vars || {}) : (s.title || s.phase);
-  const detail = s.dkey ? t("st_" + s.dkey, s.dvars || {}) : s.detail;
+  const dvars = s.dvars && s.dvars.note ? {...s.dvars, note: trText(s.dvars.note)} : (s.dvars || {});
+  const detail = s.dkey ? t("st_" + s.dkey, dvars) : trText(s.detail);
   return el("li", {class: "step"},
     el("div", {class: "dot " + s.phase, text: PHASE_NUM[s.phase] || "•"}),
     el("div", {}, el("div", {class: "st-title", text: title}),
@@ -275,7 +326,7 @@ function renderState(st) {
     ul.append(el("li", {},
       el("span", {class: "badge " + status, text: t("sq_" + status)}),
       el("span", {class: "qid", text: q.id}),
-      el("span", {class: "qtext", text: q.text}),
+      el("span", {class: "qtext", text: trText(q.text)}),
       (q.sources || []).length ? el("span", {class: "qsrc", text: q.sources.join(", ")}) : null));
   });
   const meta = t("stateMeta", {r: st.round || 0, m: st.max_rounds || 0, s: (st.searches || []).length,
@@ -469,6 +520,7 @@ async function run() {
     setRunning(false);
     if (!lastReport) { reportState = "none"; renderReportState(); }
     loadHistory();
+    translateFree();
   }
 }
 $("run").onclick = run;
@@ -515,6 +567,7 @@ async function openHistory(id) {
   clearTrace(); it.steps.forEach(addStep); renderState(it.state || null);
   lastHistoryId = it.id;
   renderReport({...it.report, lang: it.report.lang || it.lang});
+  translateFree();
   window.scrollTo({top: 0, behavior: "smooth"});
 }
 $("clearhist").onclick = async () => {
